@@ -1,0 +1,43 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wasteland-notes-app-dev
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - REDIS_URL=redis://redis:6379
+    env_file:
+      - .env
+    volumes:
+      - ./:/app:delegated
+      - /app/node_modules
+      - ./logs:/app/logs
+      - ./public:/app/public:ro
+    command: npm run dev
+    depends_on:
+      - redis
+    networks:
+      - wasteland-network
+
+  redis:
+    image: redis:7-alpine
+    container_name: wasteland-notes-redis-dev
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - wasteland-network
+
+networks:
+  wasteland-network:
+    external: false
+
+volumes:
+  redis-data:
+    driver: local

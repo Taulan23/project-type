@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  app:
+    image: wasteland-notes:latest
+    restart: unless-stopped
+    env_file: 
+      - ./.env.pulsar
+    ports:
+      - "3000:3000"
+    depends_on:
+      - redis
+    volumes:
+      - ./logs:/app/logs
+      - ./public:/app/public:ro
+    networks:
+      - wasteland-network
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    volumes:
+      - redis-data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    networks:
+      - wasteland-network
+
+networks:
+  wasteland-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local
