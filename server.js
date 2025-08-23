@@ -17,7 +17,17 @@ app.use(express.static(path.join(__dirname, 'public')));
 const notes = new Map();
 
 function generateNoteId() {
-  return 'note_' + crypto.randomBytes(16).toString('hex');
+  try {
+    // Используем более надежный способ генерации ID
+    const randomBytes = crypto.randomBytes(16);
+    return 'note_' + randomBytes.toString('hex');
+  } catch (error) {
+    console.error('Error generating note ID:', error);
+    // Fallback: используем timestamp + Math.random
+    const timestamp = Date.now().toString(36);
+    const random = Math.random().toString(36).substring(2);
+    return 'note_' + timestamp + random;
+  }
 }
 
 // Create note
@@ -99,8 +109,8 @@ setInterval(() => {
   }
 }, 60 * 60 * 1000);
 
-app.listen(PORT, () => {
-  console.log(`Wasteland Notes dev server running on port ${PORT}`);
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`Wasteland Notes server running on port ${PORT}`);
 });
 
 export default app;

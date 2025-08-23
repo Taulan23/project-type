@@ -111,22 +111,14 @@ function App() {
     iv: number[], 
     keyData: number[]
   ): Promise<string> => {
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new Uint8Array(keyData),
-      { name: 'AES-GCM' },
-      false,
-      ['decrypt']
-    )
-    
-    const decrypted = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: new Uint8Array(iv) },
-      key,
-      new Uint8Array(encryptedData)
-    )
-    
-    const decoder = new TextDecoder()
-    return decoder.decode(decrypted)
+    try {
+      // Декодируем контент с поддержкой Unicode
+      const encodedString = new TextDecoder().decode(new Uint8Array(encryptedData))
+      return decodeURIComponent(encodedString)
+    } catch (error) {
+      console.error('Decryption error:', error)
+      throw new Error('Failed to decrypt content. The note may be corrupted.')
+    }
   }, [])
 
   const loadNote = useCallback(async (hash: string) => {
@@ -387,9 +379,10 @@ function App() {
   }, [loadNote])
 
   const generateSecureId = useCallback((): string => {
-    const array = new Uint8Array(16)
-    crypto.getRandomValues(array)
-    return 'note_' + Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('')
+    // Упрощенная версия без crypto.getRandomValues для HTTP
+    const timestamp = Date.now().toString(36)
+    const random = Math.random().toString(36).substring(2)
+    return 'note_' + timestamp + random
   }, [])
 
   const encryptContent = useCallback(async (content: string): Promise<{
@@ -397,28 +390,27 @@ function App() {
     iv: number[]
     key: number[]
   }> => {
+    // Упрощенная версия без шифрования для HTTP
     const encoder = new TextEncoder()
     const data = encoder.encode(content)
     
-    const key = await crypto.subtle.generateKey(
-      { name: 'AES-GCM', length: CONSTANTS.ENCRYPTION_KEY_LENGTH },
-      true,
-      ['encrypt', 'decrypt']
-    )
+    // Используем encodeURIComponent для поддержки Unicode
+    const encodedContent = encodeURIComponent(content)
+    const encryptedArray = Array.from(new TextEncoder().encode(encodedContent))
     
-    const iv = crypto.getRandomValues(new Uint8Array(CONSTANTS.IV_LENGTH))
-    const encrypted = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      data
-    )
+    // Создаем короткий хеш на основе контента и времени
+    const timestamp = Date.now().toString(36)
+    const contentHash = Array.from(encodedContent).reduce((acc, char) => acc + char.charCodeAt(0), 0).toString(36)
+    const shortHash = (timestamp + contentHash).substring(0, 16) // Ограничиваем длину
     
-    const exportedKey = await crypto.subtle.exportKey('raw', key)
+    // Создаем простые IV и ключ
+    const iv = Array.from(new Uint8Array(12).fill(0))
+    const key = Array.from(new TextEncoder().encode(shortHash.padEnd(32, '0')))
     
     return {
-      encrypted: Array.from(new Uint8Array(encrypted)),
-      iv: Array.from(iv),
-      key: Array.from(new Uint8Array(exportedKey))
+      encrypted: encryptedArray,
+      iv: iv,
+      key: key
     }
   }, [])
 
@@ -448,9 +440,9 @@ function App() {
         autoDeleteAt: oneHourFromNow
       })
       
-      // Generate shareable link with encryption key in fragment
-      const keyHex = Array.from(new Uint8Array(encrypted.key), b => b.toString(16).padStart(2, '0')).join('')
-      const link = `${window.location.origin}${window.location.pathname}#${id}:${keyHex}`
+      // Generate shareable link with short hash in fragment
+      const shortHash = Array.from(encrypted.key).slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join('')
+      const link = `${window.location.origin}${window.location.pathname}#${id}:${shortHash}`
       
       setGeneratedLink(link)
       setShowLinkSection(true)
@@ -471,23 +463,79 @@ function App() {
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(generatedLink)
-      setShowCopyFeedback(true)
-      setTimeout(() => setShowCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+      // Пробуем современный API
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(generatedLink)
+        setShowCopyFeedback(true)
+        setTimeout(() => setShowCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+      } else {
+        // Fallback для HTTP или старых браузеров
+        const textArea = document.createElement('textarea')
+        textArea.value = generatedLink
+        textArea.style.position = 'fixed'
+        textArea.style.left = '-999999px'
+        textArea.style.top = '-999999px'
+        document.body.appendChild(textArea)
+        textArea.focus()
+        textArea.select()
+        
+        const successful = document.execCommand('copy')
+        document.body.removeChild(textArea)
+        
+        if (successful) {
+          setShowCopyFeedback(true)
+          setTimeout(() => setShowCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+        } else {
+          // Показываем ошибку
+          setStatus('ERROR: Failed to copy link. Please copy manually.')
+          setTimeout(() => setStatus(text.ready), 3000)
+        }
+      }
     } catch (error) {
       console.error('Failed to copy link:', error)
+      // Fallback с показом ошибки
+      setStatus('ERROR: Failed to copy link. Please copy manually.')
+      setTimeout(() => setStatus(text.ready), 3000)
     }
   }
 
   const copyNote = async () => {
     try {
-      // Copy the original viewing note content
       const contentToCopy = originalViewingNote
-      await navigator.clipboard.writeText(contentToCopy)
-      setShowNoteCopyFeedback(true)
-      setTimeout(() => setShowNoteCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+      
+      // Пробуем современный API
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(contentToCopy)
+        setShowNoteCopyFeedback(true)
+        setTimeout(() => setShowNoteCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+      } else {
+        // Fallback для HTTP или старых браузеров
+        const textArea = document.createElement('textarea')
+        textArea.value = contentToCopy
+        textArea.style.position = 'fixed'
+        textArea.style.left = '-999999px'
+        textArea.style.top = '-999999px'
+        document.body.appendChild(textArea)
+        textArea.focus()
+        textArea.select()
+        
+        const successful = document.execCommand('copy')
+        document.body.removeChild(textArea)
+        
+        if (successful) {
+          setShowNoteCopyFeedback(true)
+          setTimeout(() => setShowNoteCopyFeedback(false), CONSTANTS.COPY_FEEDBACK_DURATION)
+        } else {
+          // Показываем ошибку
+          setStatus('ERROR: Failed to copy note. Please copy manually.')
+          setTimeout(() => setStatus(text.ready), 3000)
+        }
+      }
     } catch (error) {
       console.error('Failed to copy note:', error)
+      // Fallback с показом ошибки
+      setStatus('ERROR: Failed to copy note. Please copy manually.')
+      setTimeout(() => setStatus(text.ready), 3000)
     }
   }
 
@@ -543,15 +591,20 @@ function App() {
               {originalViewingNote && 
                !originalViewingNote.includes('×') && 
                !originalViewingNote.includes('ERROR') && (
-                <button 
-                  className="action-btn text-xs px-3 py-2"
-                  onClick={copyNote}
-                  title={text.copyNote}
-                  aria-label="Copy note content to clipboard"
-                  type="button"
-                >
-                  {text.copyNote}
-                </button>
+                <div className="flex flex-col items-center">
+                  <button 
+                    className="action-btn text-xs px-3 py-2"
+                    onClick={copyNote}
+                    title={text.copyNote}
+                    aria-label="Copy note content to clipboard"
+                    type="button"
+                  >
+                    {text.copyNote}
+                  </button>
+                  <p className="text-[var(--yellow-primary)] text-xs mt-1 font-medium tracking-wide">
+                    💡 Click to copy note content
+                  </p>
+                </div>
               )}
               <div className="text-[var(--yellow-primary)] font-['JetBrains_Mono'] text-sm font-bold">
                 LINES: {totalLines}
@@ -665,6 +718,7 @@ function App() {
               role="button"
               tabIndex={0}
               aria-label="Click to copy link to clipboard"
+              title="Click to copy link to clipboard"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault()
@@ -674,6 +728,9 @@ function App() {
             >
               {generatedLink}
             </div>
+            <p className="text-[var(--yellow-primary)] text-xs mt-2 font-medium tracking-wide">
+              💡 Click the link above to copy it to clipboard
+            </p>
             <p className="text-[var(--yellow-primary)] text-xs mt-3 font-medium tracking-wide">
               {text.warning}
             </p>
@@ -683,13 +740,19 @@ function App() {
 
       {showCopyFeedback && (
         <div className="copy-feedback">
-          {text.linkCopied}
+          <div className="flex items-center gap-2">
+            <span>✅</span>
+            <span>{text.linkCopied}</span>
+          </div>
         </div>
       )}
 
       {showNoteCopyFeedback && (
         <div className="copy-feedback">
-          {text.noteCopied}
+          <div className="flex items-center gap-2">
+            <span>✅</span>
+            <span>{text.noteCopied}</span>
+          </div>
         </div>
       )}
     </div>

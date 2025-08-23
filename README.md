@@ -42,7 +42,3 @@ Extras (what I added):
 - backend/systemd_example/wasteland-notes.service — example systemd unit
 - backend/README_INSTALL.md and INSTALL_BACKEND.md — install docs for non-developers
 
-How to use deploy_full.sh (example):
-./scripts/deploy_full.sh root@1.2.3.4 /home/wasteland/wasteland-notes
-
-It will build the frontend, create a zip, rsync backend files to the target, restart the systemd service, and perform a health check.
